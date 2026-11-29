@@ -24,7 +24,8 @@
             <p id="loginError" class="error-msg"></p>
 
             <button type="submit" id="loginBtn">Login</button>
-
+            <p>New user? <a href="./register.html">Sign up here</a></p>
+            <p>Forgot password? <a href="./forgot_password.html">Reset it here</a></p>
         </form>
 
         <!-- <p class="hint">Username: santosh.patil &nbsp;|&nbsp; Password: asap@2026</p> -->
@@ -53,7 +54,7 @@
             event.preventDefault();
 
             const enteredUser = usernameInput.value.trim();
-            const enteredPass = passwordInput.value.trim();
+            const enteredPass = passwordInput.value;
 
             if (!enteredUser || !enteredPass) {
                 showError("Please enter both username and password.");

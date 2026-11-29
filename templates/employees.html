@@ -125,7 +125,7 @@
             </div>
             <div class="table-box">
                 <div class="search-container">
-                    <input type="text" placeholder="Search projects..." id="searchInput">
+                    <input type="text" placeholder="Search employees..." id="searchInput">
                     <button id="searchButton"><i class="fa-solid fa-magnifying-glass"></i></button>
                 </div>
                 <div class="project-table">
@@ -134,62 +134,17 @@
                             <tr>
                                 <th>Employee ID</th>
                                 <th>Employee Name</th>
-                                <th>Department</th>
                                 <th>Email-ID</th>
                                 <th>Designation</th>
                                 <th>DOB</th>
                                 <th>DOJ</th>
+                                <th>Mobile No</th>
+                                <th>Age</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <!-- Sample employee data -->
                             <tr>
-                                <td>EMP001</td>
-                                <td>Palak Shah</td>
-                                <td>Power BI</td>
-                                <td>Power BI Developer</td>
-                                <td>1999-01-01</td>
-                                <td>2023-01-01</td>
-                            </tr>
-                            <tr>
-                                <td>EMP002</td>
-                                <td>Archana Kamath</td>
-                                <td>Implementation</td>
-                                <td>Support</td>
-                                <td>1987-02-01</td>
-                                <td>2019-01-01</td>
-                            </tr>
-                            <tr>
-                                <td>EMP003</td>
-                                <td>Chirag Rajput</td>
-                                <td>Support</td>
-                                <td>Tally Executive</td>
-                                <td>2000-01-01</td>
-                                <td>2025-01-01</td>
-                            </tr>
-                            <tr>
-                                <td>EMP004</td>
-                                <td>Supriya Sule</td>
-                                <td>Support</td>
-                                <td>Tally Executive</td>
-                                <td>2006-01-01</td>
-                                <td>2025-06-01</td>
-                            </tr>
-                            <tr>
-                                <td>EMP005</td>
-                                <td>Shweta Chavan</td>
-                                <td>Admin</td>
-                                <td>Admin</td>
-                                <td>1990-06-17</td>
-                                <td>2026-01-01</td>
-                            </tr>
-                            <tr>
-                                <td>EMP006</td>
-                                <td>Siddhi Tarate</td>
-                                <td>Power BI</td>
-                                <td>Developer</td>
-                                <td>2003-05-17</td>
-                                <td>2024-07-01</td>
+                                <td colspan="8">Loading employees...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -203,6 +158,7 @@
             <span class="close-btn" id="closeEmpModal">&times;</span>
             <h2>Add New Employee</h2>
             <form id="newEmpForm">
+                <p id="employeeFormMessage" role="status" aria-live="polite"></p>
                 <div class="form-grid">
                     <div class="form-group">
                         <label>Name *</label>
@@ -232,6 +188,9 @@
                         <label>Age</label>
                         <input type="number" name="age" min="18" max="100">
                     </div>
+                    <a class="client-btn" id="createCredentialsLink" href="#" aria-disabled="true">
+                        Create Credentials
+                    </a>
                 </div>
                 <div class="form-actions">
                     <button type="submit" class="submit-btn">Save Employee</button>
@@ -246,6 +205,15 @@
         const openEmpBtn = document.getElementById("openEmpModalBtn");
         const closeEmpBtn = document.getElementById("closeEmpModal");
         const empForm = document.getElementById("newEmpForm");
+        const employeeFormMessage = document.getElementById("employeeFormMessage");
+        const createCredentialsLink = document.getElementById("createCredentialsLink");
+        const saveEmployeeButton = empForm.querySelector('button[type="submit"]');
+        let employeeSaved = false;
+
+        function setEmployeeFormMessage(message, isError) {
+            employeeFormMessage.textContent = message;
+            employeeFormMessage.style.color = isError ? "#b91c1c" : "#166534";
+        }
 
         // Open Modal
         openEmpBtn.addEventListener("click", function() {
@@ -264,12 +232,50 @@
             }
         });
 
-        // Handle Form Submission
-        empForm.addEventListener("submit", function(event) {
-            event.preventDefault(); 
-            alert("Employee details successfully added!");
-            empForm.reset();
-            empModal.style.display = "none";
+        empForm.addEventListener("submit", async function(event) {
+            event.preventDefault();
+            saveEmployeeButton.disabled = true;
+            setEmployeeFormMessage("Saving employee...", false);
+
+            const formData = new FormData(empForm);
+            const employee = Object.fromEntries(formData.entries());
+
+            try {
+                const response = await fetch("http://localhost:3000/api/employees", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(employee)
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    setEmployeeFormMessage(data.error || "Unable to save employee.", true);
+                    return;
+                }
+
+                createCredentialsLink.href = `./register.html?employeeId=${encodeURIComponent(data.id)}`;
+                createCredentialsLink.setAttribute("aria-disabled", "false");
+                createCredentialsLink.target = "_blank";
+                employeeSaved = true;
+                saveEmployeeButton.textContent = "Employee Saved";
+                setEmployeeFormMessage("Employee saved. You can now create login credentials.", false);
+                empForm.querySelectorAll("input").forEach(function(input) {
+                    input.disabled = true;
+                });
+                window.loadEmployees();
+            } catch (error) {
+                console.error("Employee save request failed:", error);
+                setEmployeeFormMessage("Unable to connect to the server. Please try again.", true);
+            } finally {
+                saveEmployeeButton.disabled = employeeSaved;
+            }
+        });
+
+        createCredentialsLink.addEventListener("click", function(event) {
+            if (createCredentialsLink.getAttribute("aria-disabled") === "true") {
+                event.preventDefault();
+                setEmployeeFormMessage("Save the employee before creating credentials.", true);
+            }
         });
     </script>
 
@@ -299,25 +305,59 @@
     <script>
         document.addEventListener("DOMContentLoaded", function() {
             const searchInput = document.getElementById("searchInput");
-            // Select all rows inside the employee table body
-            const tableRows = document.querySelectorAll(".project-table tbody tr");
+            const tableBody = document.querySelector(".project-table tbody");
+            const columns = ["EmployeeCode", "Name", "EmailID", "Designation", "DOB", "DOJ", "MobileNo", "Age"];
+            const dateColumns = new Set(["DOB", "DOJ"]);
 
-            // Listen for every keystroke in the search box
-            searchInput.addEventListener("keyup", function() {
-                // Convert the typed search query to lowercase for easy matching
+            function displayValue(value, column) {
+                if (value === null || value === undefined) return "";
+                const text = String(value);
+                return dateColumns.has(column) ? text.slice(0, 10) : text;
+            }
+
+            function renderEmployees(employees) {
+                tableBody.replaceChildren();
+
+                if (employees.length === 0) {
+                    const row = tableBody.insertRow();
+                    const cell = row.insertCell();
+                    cell.colSpan = columns.length;
+                    cell.textContent = "No employees found.";
+                    return;
+                }
+
+                employees.forEach(function(employee) {
+                    const row = tableBody.insertRow();
+                    columns.forEach(function(column) {
+                        const cell = row.insertCell();
+                        cell.textContent = displayValue(employee[column], column);
+                    });
+                });
+            }
+
+            window.loadEmployees = function() {
+                fetch("http://localhost:3000/api/employees")
+                    .then(function(response) {
+                        if (!response.ok) throw new Error("Unable to load employee records.");
+                        return response.json();
+                    })
+                    .then(renderEmployees)
+                    .catch(function(error) {
+                        console.error(error);
+                        tableBody.replaceChildren();
+                        const row = tableBody.insertRow();
+                        const cell = row.insertCell();
+                        cell.colSpan = columns.length;
+                        cell.textContent = "Unable to load employees. Please try again later.";
+                    });
+            };
+
+            window.loadEmployees();
+
+            searchInput.addEventListener("input", function() {
                 const searchQuery = searchInput.value.toLowerCase();
-
-                // Loop through all table rows
-                tableRows.forEach(function(row) {
-                    // Get all the text inside the current row
-                    const rowText = row.textContent.toLowerCase();
-
-                    // If the row's text includes the search query, show it. Otherwise, hide it.
-                    if (rowText.includes(searchQuery)) {
-                        row.style.display = ""; 
-                    } else {
-                        row.style.display = "none"; 
-                    }
+                tableBody.querySelectorAll("tr").forEach(function(row) {
+                    row.style.display = row.textContent.toLowerCase().includes(searchQuery) ? "" : "none";
                 });
             });
         });

@@ -44,72 +44,74 @@ function formatDisplayName(username, displayName) {
 }
 
 // 1. Connect to MySQL
-const db = mysql.createConnection({
+const db = mysql.createPool({
     host: "localhost",
     user: "root",          
     password: "untitled09", 
     database: "officedb"
 });
 
-db.connect((err) => {
-    if (err) {
-        console.error("MySQL connection failed:", err.message);
-        return;
-    }
-    console.log("Connected to MySQL database!");
-
+function initializeUsersTable(callback) {
     const createUsersTableSql = `
         CREATE TABLE IF NOT EXISTS users (
             id INT AUTO_INCREMENT PRIMARY KEY,
             username VARCHAR(100) NOT NULL UNIQUE,
+            email VARCHAR(254) NOT NULL,
             password VARCHAR(255) NOT NULL,
             role VARCHAR(50) NOT NULL DEFAULT 'employee',
-            display_name VARCHAR(100) NULL
+            display_name VARCHAR(100) NULL,
+            UNIQUE KEY users_email_unique (email)
         )
     `;
 
-    // db.query(createUsersTableSql, (tableErr) => {
-    //     if (tableErr) {
-    //         console.error("Failed to ensure users table:", tableErr.message);
-    //         return;
-    //     }
-    //     db.query("SELECT COUNT(*) AS count FROM users", (countErr, rows) => {
-    //         if (countErr || rows[0].count > 0) return;
+    db.query(createUsersTableSql, (createErr) => {
+        if (createErr) return callback(createErr);
 
-    //         const seedUsers = [
-    //             ["admin", hashPassword("asap@2026"), "admin", "Admin"],
-    //             ["santosh", hashPassword("asap@2026"), "employee", "Santosh"],
-    //             ["shubh", hashPassword("asap@2026"), "employee", "Shubh"],
-    //             ["mihir", hashPassword("asap@2026"), "employee", "Mihir"],
-    //             ["ashish", hashPassword("asap@2026"), "employee", "Ashish"],
-    //             ["yo", hashPassword("mama123"), "employee", "Yo"]
-    //         ];
+        db.query("SHOW COLUMNS FROM users LIKE 'email'", (columnErr, columns) => {
+            if (columnErr) return callback(columnErr);
 
-    //         db.query(
-    //             "INSERT INTO users (username, password, role, display_name) VALUES ?",
-    //             [seedUsers],
-    //             (seedErr) => {
-    //                 if (seedErr) {
-    //                     console.error("Failed to seed users:", seedErr.message);
-    //                 } else {
-    //                     console.log("Seeded default users into officedb.users");
-    //                 }
-    //             }
-    //         );
-    //     });
-    // });
-});
+            const ensureEmailIndex = () => {
+                db.query(
+                    "SHOW INDEX FROM users WHERE Column_name = 'email' AND Non_unique = 0",
+                    (indexErr, indexes) => {
+                        if (indexErr) return callback(indexErr);
+                        if (indexes.length > 0) return callback(null);
+
+                        db.query(
+                            "ALTER TABLE users ADD UNIQUE KEY users_email_unique (email)",
+                            callback
+                        );
+                    }
+                );
+            };
+
+            if (columns.length > 0) return ensureEmailIndex();
+
+            db.query("ALTER TABLE users ADD COLUMN email VARCHAR(254) NULL", (alterErr) => {
+                if (alterErr) return callback(alterErr);
+                ensureEmailIndex();
+            });
+        });
+    });
+}
 
 // Login verification against SQL users table
 app.post("/api/login", (req, res) => {
     const username = (req.body.username || "").trim();
-    const password = (req.body.password || "").trim();
+    const password = typeof req.body.password === "string" ? req.body.password : "";
 
     if (!username || !password) {
         return res.status(400).json({ error: "Please enter both username and password." });
     }
 
-    const sql = "SELECT id, username, password, role, display_name FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1";
+    const sql = `
+        SELECT u.id, u.username, u.password, u.role, u.display_name,
+               e.Name AS employee_name
+        FROM users u
+        LEFT JOIN EmployeeMaster e ON e.UserId = u.id
+        WHERE LOWER(u.username) = LOWER(?)
+        LIMIT 1
+    `;
     db.query(sql, [username], (err, results) => {
         if (err) return res.status(500).json({ error: "Database error" });
         if (results.length === 0) {
@@ -122,7 +124,8 @@ app.post("/api/login", (req, res) => {
         }
 
         const role = user.role || (user.username.toLowerCase() === "admin" ? "admin" : "employee");
-        const displayName = formatDisplayName(user.username, user.display_name);
+        const employeeName = typeof user.employee_name === "string" ? user.employee_name.trim() : "";
+        const displayName = employeeName || formatDisplayName(user.username, user.display_name);
 
         res.json({
             success: true,
@@ -150,6 +153,74 @@ app.get("/api/attendance", (req, res) => {
     }
 });
 
+app.get("/api/employees", (req, res) => {
+    const sql = `
+        SELECT EmployeeCode, Name, EmailID, Designation, DOB, DOJ, MobileNo, Age
+        FROM EmployeeMaster
+        ORDER BY SrNo ASC
+    `;
+
+    db.query(sql, (err, results) => {
+        if (err) {
+            console.error("Failed to load employee records:", err.message);
+            return res.status(500).json({ error: "Unable to load employee records." });
+        }
+
+        res.json(results);
+    });
+});
+
+app.post("/api/employees", (req, res) => {
+    const body = req.body || {};
+    const name = typeof body.empName === "string" ? body.empName.trim() : "";
+    const employeeCode = typeof body.empCode === "string" ? body.empCode.trim() : "";
+    const designation = typeof body.designation === "string" ? body.designation.trim() : "";
+    const dob = typeof body.dob === "string" ? body.dob : "";
+    const doj = typeof body.doj === "string" ? body.doj : "";
+    const mobileNo = typeof body.mobileNo === "string" ? body.mobileNo.trim() : "";
+    const age = body.age === "" || body.age === null || body.age === undefined ? null : Number(body.age);
+    const isValidDate = (value) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const date = new Date(`${value}T00:00:00Z`);
+        return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+
+    if (!name || name.length > 100) {
+        return res.status(400).json({ error: "Name is required and must be 100 characters or fewer." });
+    }
+    if (!employeeCode || employeeCode.length > 20) {
+        return res.status(400).json({ error: "Employee code is required and must be 20 characters or fewer." });
+    }
+    if (!designation || designation.length > 100) {
+        return res.status(400).json({ error: "Designation is required and must be 100 characters or fewer." });
+    }
+    if (!isValidDate(dob) || !isValidDate(doj)) {
+        return res.status(400).json({ error: "Enter valid DOB and DOJ dates." });
+    }
+    if (!/^\d{10}$/.test(mobileNo)) {
+        return res.status(400).json({ error: "Enter a valid 10-digit mobile number." });
+    }
+    if (age !== null && (!Number.isInteger(age) || age < 18 || age > 100)) {
+        return res.status(400).json({ error: "Age must be a whole number between 18 and 100." });
+    }
+
+    const sql = `
+        INSERT INTO EmployeeMaster (Name, EmployeeCode, Designation, DOB, DOJ, MobileNo, Age)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    `;
+    db.query(sql, [name, employeeCode, designation, dob, doj, mobileNo, age], (err, result) => {
+        if (err && err.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ error: "That employee code already exists." });
+        }
+        if (err) {
+            console.error("Failed to save employee:", err.message);
+            return res.status(500).json({ error: "Unable to save employee." });
+        }
+
+        res.status(201).json({ id: result.insertId });
+    });
+});
+
 // 3. Save Punch-In record
 app.post("/api/attendance/in", (req, res) => {
     const { name, location, date, inTime, remarks } = req.body;
@@ -172,6 +243,147 @@ app.put("/api/attendance/out/:id", (req, res) => {
     });
 });
 
-app.listen(3000, () => {
-    console.log("Server running on http://localhost:3000");
+app.post("/api/register", (req, res) => {
+    const body = req.body || {};
+    const username = typeof body.username === "string" ? body.username.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const hasEmployeeId = body.employeeId !== undefined && body.employeeId !== null && body.employeeId !== "";
+    const employeeId = hasEmployeeId ? Number(body.employeeId) : null;
+
+    if (username.length < 3 || username.length > 100) {
+        return res.status(400).json({ error: "Username must be between 3 and 100 characters." });
+    }
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: "Please enter a valid email address." });
+    }
+    if (password.length < 8 || password.length > 128) {
+        return res.status(400).json({ error: "Password must be between 8 and 128 characters." });
+    }
+    if (hasEmployeeId && (!Number.isSafeInteger(employeeId) || employeeId < 1)) {
+        return res.status(400).json({ error: "Invalid employee reference." });
+    }
+    if (hasEmployeeId && email.length > 150) {
+        return res.status(400).json({ error: "Email must be 150 characters or fewer for an employee account." });
+    }
+
+    const hashedPassword = hashPassword(password);
+    const sql = "INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, 'employee')";
+    const respondToInsert = (err, result) => {
+        if (err && err.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ error: "That username or email is already registered." });
+        }
+        if (err) {
+            console.error("Registration database error:", err.message);
+            return res.status(500).json({ error: "Unable to create your account right now." });
+        }
+        res.status(201).json({ success: true, id: result.insertId });
+    };
+
+    if (!hasEmployeeId) {
+        db.query(sql, [username, email, hashedPassword], respondToInsert);
+        return;
+    }
+
+    db.getConnection((connectionErr, connection) => {
+        if (connectionErr) {
+            console.error("Registration database connection error:", connectionErr.message);
+            return res.status(500).json({ error: "Unable to create your account right now." });
+        }
+
+        connection.beginTransaction((transactionErr) => {
+            if (transactionErr) {
+                connection.destroy();
+                console.error("Unable to start registration transaction:", transactionErr.message);
+                return res.status(500).json({ error: "Unable to create your account right now." });
+            }
+
+            const rollback = (status, message, err) => {
+                if (err) console.error("Employee credential transaction failed:", err.message);
+                connection.rollback((rollbackErr) => {
+                    if (rollbackErr) {
+                        console.error("Unable to roll back employee credential transaction:", rollbackErr.message);
+                        connection.destroy();
+                        return res.status(500).json({ error: "Unable to create your account right now." });
+                    }
+                    connection.release();
+                    res.status(status).json({ error: message });
+                });
+            };
+
+            connection.query(
+                "SELECT UserId FROM EmployeeMaster WHERE SrNo = ? FOR UPDATE",
+                [employeeId],
+                (employeeErr, employees) => {
+                    if (employeeErr) {
+                        return rollback(500, "Unable to create your account right now.", employeeErr);
+                    }
+                    if (employees.length === 0) {
+                        return rollback(404, "Employee record not found.");
+                    }
+                    if (employees[0].UserId !== null) {
+                        return rollback(409, "This employee already has login credentials.");
+                    }
+
+                    connection.query(sql, [username, email, hashedPassword], (insertErr, result) => {
+                        if (insertErr) {
+                            const duplicate = insertErr.code === "ER_DUP_ENTRY";
+                            return rollback(
+                                duplicate ? 409 : 500,
+                                duplicate
+                                    ? "That username or email is already registered."
+                                    : "Unable to create your account right now.",
+                                insertErr
+                            );
+                        }
+
+                        connection.query(
+                            "UPDATE EmployeeMaster SET UserId = ?, EmailID = ? WHERE SrNo = ? AND UserId IS NULL",
+                            [result.insertId, email, employeeId],
+                            (updateErr, updateResult) => {
+                                if (updateErr) {
+                                    return rollback(500, "Unable to link credentials to the employee.", updateErr);
+                                }
+                                if (updateResult.affectedRows !== 1) {
+                                    return rollback(409, "This employee already has login credentials.");
+                                }
+
+                                connection.commit((commitErr) => {
+                                    if (commitErr) {
+                                        console.error("Unable to commit employee credential transaction:", commitErr.message);
+                                        connection.destroy();
+                                        return res.status(500).json({ error: "Unable to create your account right now." });
+                                    }
+                                    connection.release();
+                                    res.status(201).json({ success: true, id: result.insertId });
+                                });
+                            }
+                        );
+                    });
+                }
+            );
+        });
+    });
+});
+
+
+
+db.getConnection((connectionErr, connection) => {
+    if (connectionErr) {
+        console.error("MySQL connection failed:", connectionErr.message);
+        return;
+    }
+    connection.release();
+
+    console.log("Connected to MySQL database!");
+    initializeUsersTable((schemaErr) => {
+        if (schemaErr) {
+            console.error("Failed to initialize users table:", schemaErr.message);
+            return db.end();
+        }
+
+        app.listen(3000, () => {
+            console.log("Server running on http://localhost:3000");
+        });
+    });
 });

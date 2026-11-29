@@ -171,6 +171,10 @@ body {
 .client-btn:hover {
     background-color: #0f3b7a;
 }
+.client-btn[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
 .client-btn i {
     width: 18px;
     text-align: center;
