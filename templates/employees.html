@@ -200,10 +200,58 @@
         </div>
     </div>
 
+    <div id="empeditModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" id="closeEmpModal">&times;</span>
+            <h2>Add New Employee</h2>
+            <form id="newEmpForm">
+                <p id="employeeFormMessage" role="status" aria-live="polite"></p>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Name *</label>
+                        <input type="text" name="empName" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Employee Code *</label>
+                        <input type="text" name="empCode" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Designation *</label>
+                        <input type="text" name="designation" required>
+                    </div>
+                    <div class="form-group">
+                        <label>DOJ (Date of Joining) *</label>
+                        <input type="date" name="doj" required>
+                    </div>
+                    <div class="form-group">
+                        <label>DOB (Date of Birth) *</label>
+                        <input type="date" name="dob" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Mobile No *</label>
+                        <input type="tel" name="mobileNo" pattern="[0-9]{10}" title="Enter a 10-digit mobile number" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Age</label>
+                        <input type="number" name="age" min="18" max="100">
+                    </div>
+                    <a class="client-btn" id="createCredentialsLink" href="#" aria-disabled="true">
+                        Create Credentials
+                    </a>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="submit-btn">Save Employee</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- JAVASCRIPT FOR EMPLOYEE MODAL -->
     <script>
         const empModal = document.getElementById("empModal");
+        const empeditModal = document.getElementById("empeditModal");
         const openEmpBtn = document.getElementById("openEmpModalBtn");
+        const editEmpBtn = document.getElementById("edit-btn");
         const closeEmpBtn = document.getElementById("closeEmpModal");
         const empForm = document.getElementById("newEmpForm");
         const employeeFormMessage = document.getElementById("employeeFormMessage");
@@ -219,6 +267,9 @@
         // Open Modal
         openEmpBtn.addEventListener("click", function() {
             empModal.style.display = "block";
+        });
+        editEmpBtn.addEventListener("click", function() {
+            empeditModal.style.display = "block";
         });
 
         // Close Modal via X button
@@ -303,6 +354,8 @@
     </script>
 
     <script>
+        console.log("Employee JavaScript is loaded!");
+        alert("Employee JavaScript is working!");
         document.addEventListener("DOMContentLoaded", function() {
             const searchInput = document.getElementById("searchInput");
             const tableBody = document.querySelector(".project-table tbody");
@@ -332,22 +385,48 @@
                         const cell = row.insertCell();
                         cell.textContent = displayValue(employee[column], column);
                     });
+                const  actionCell = row.insertCell();
+
+                const editButton = document.createElement("button");
+                editButton.href = `./edit_employee.html?employeeId=${encodeURIComponent(employee.EmployeeCode)}`;
+                editButton.className = "edit-btn";
+                editButton.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit';
+
+                actionCell.appendChild(editButton);
                 });
             }
 
             window.loadEmployees = function() {
-                fetch("http://localhost:3000/api/employees")
+
+                fetch("/api/employees")
                     .then(function(response) {
-                        if (!response.ok) throw new Error("Unable to load employee records.");
+
+                        if (!response.ok) {
+                            throw new Error("HTTP Error: " + response.status);
+                        }
+
                         return response.json();
                     })
-                    .then(renderEmployees)
+                    .then(function(employees) {
+
+                        console.log("Employees received:", employees);
+
+                        if (!Array.isArray(employees)) {
+                            throw new Error("API did not return an employee array.");
+                        }
+
+                        renderEmployees(employees);
+                    })
                     .catch(function(error) {
-                        console.error(error);
+
+                        console.error("Employee loading error:", error);
+
                         tableBody.replaceChildren();
+
                         const row = tableBody.insertRow();
                         const cell = row.insertCell();
-                        cell.colSpan = columns.length;
+
+                        cell.colSpan = columns.length + 1;
                         cell.textContent = "Unable to load employees. Please try again later.";
                     });
             };

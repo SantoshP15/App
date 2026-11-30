@@ -11,7 +11,23 @@ body {
     min-height: 100vh;
     overflow-x: hidden;
 }
+.edit-btn {
+    display: inline-block;
+    background-color: #FFBF00;
+    color: #1E293B;
+    padding: 7px 14px;
+    border-radius: 5px;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.3s ease;
+}
 
+.edit-btn:hover {
+    background-color: #e5aa00;
+    transform: translateY(-2px);
+}
 
 
 .dashboard {
