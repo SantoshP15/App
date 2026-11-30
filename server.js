@@ -2,6 +2,7 @@ const express = require("express");
 const mysql = require("mysql2");
 const cors = require("cors");
 const crypto = require("crypto");
+const bcrypt = require("bcrypt");
 
 const app = express();
 app.use(cors());
@@ -22,20 +23,49 @@ function hashPassword(password) {
     return `scrypt$${salt}$${derived}`;
 }
 
-function verifyPassword(inputPassword, storedPassword) {
+
+async function verifyPassword(inputPassword, storedPassword) {
+
     if (!storedPassword) return false;
+
+    // Verify Scrypt passwords
     if (storedPassword.startsWith("scrypt$")) {
+
         const parts = storedPassword.split("$");
+
         if (parts.length !== 3) return false;
+
         const [, salt, storedHex] = parts;
-        const derivedBuf = crypto.scryptSync(inputPassword, salt, 64);
-        const storedBuf = Buffer.from(storedHex, "hex");
-        return derivedBuf.length === storedBuf.length && crypto.timingSafeEqual(derivedBuf, storedBuf);
+
+        try {
+            const derivedBuf = crypto.scryptSync(
+                inputPassword,
+                salt,
+                64
+            );
+
+            const storedBuf = Buffer.from(storedHex, "hex");
+
+            return (
+                storedBuf.length === 64 &&
+                crypto.timingSafeEqual(derivedBuf, storedBuf)
+            );
+
+        } catch (error) {
+            console.error("Scrypt verification error:", error.message);
+            return false;
+        }
     }
-    const inputBuf = Buffer.from(inputPassword, "utf8");
-    const storedBuf = Buffer.from(storedPassword, "utf8");
-    return inputBuf.length === storedBuf.length && crypto.timingSafeEqual(inputBuf, storedBuf);
+
+    // Verify Bcrypt passwords
+    try {
+        return await bcrypt.compare(inputPassword, storedPassword);
+    } catch (error) {
+        console.error("Bcrypt verification error:", error.message);
+        return false;
+    }
 }
+
 
 function formatDisplayName(username, displayName) {
     if (displayName && displayName.trim()) return displayName.trim();
@@ -45,7 +75,8 @@ function formatDisplayName(username, displayName) {
 
 // 1. Connect to MySQL
 const db = mysql.createPool({
-    host: "localhost",
+    host: "103.170.114.68",
+    port: 15126,
     user: "root",          
     password: "untitled09", 
     database: "officedb"
@@ -112,15 +143,15 @@ app.post("/api/login", (req, res) => {
         WHERE LOWER(u.username) = LOWER(?)
         LIMIT 1
     `;
-    db.query(sql, [username], (err, results) => {
+    db.query(sql, [username], async (err, results) => {
         if (err) return res.status(500).json({ error: "Database error" });
         if (results.length === 0) {
-            return res.status(401).json({ error: "Invalid username or password. Please try again." });
+            return res.status(401).json({ error: "Invalid username or password1. Please try again." });
         }
 
         const user = results[0];
-        if (!verifyPassword(password, user.password)) {
-            return res.status(401).json({ error: "Invalid username or password. Please try again." });
+        if (!await verifyPassword(password, user.password)) {
+            return res.status(401).json({ error: "Invalid username or password2. Please try again." });
         }
 
         const role = user.role || (user.username.toLowerCase() === "admin" ? "admin" : "employee");

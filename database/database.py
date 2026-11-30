@@ -3,8 +3,8 @@ import mysql.connector
 def get_db_connection():
 
     conn = mysql.connector.connect(
-        host="localhost",
-        user="root",
+        host="103.170.114.68",
+        port=15126,
         password="untitled09",
         database="OfficeDB"
     )
