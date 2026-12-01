@@ -266,6 +266,8 @@
         const saveEmployeeButton = empForm.querySelector('button[type="submit"]');
         const updateEmployeeButton = editEmpForm.querySelector('button[type="submit"]');
         let employeeSaved = false;
+        const changePwdBtn = document.getElementById("changePwdBtn");
+        let currentEditingEmployee = null;
 
         function setEmployeeFormMessage(message, isError) {
             employeeFormMessage.textContent = message;
@@ -284,6 +286,7 @@
 
         // Open Edit Modal & Pre-fill Employee Details
         window.openEditEmployeeModal = function(employee) {
+            currentEditingEmployee = employee;
             setEditEmployeeFormMessage("", false);
             editEmpForm.elements["empCode"].value = employee.EmployeeCode || "";
             editEmpForm.elements["empName"].value = employee.Name || "";
@@ -389,6 +392,17 @@
                 updateEmployeeButton.disabled = false;
             }
         });
+
+        // Open Change Password Page with Employee Details
+changePwdBtn.addEventListener("click", function() {
+    if (!currentEditingEmployee) return;
+    const params = new URLSearchParams({
+        employeeCode: currentEditingEmployee.EmployeeCode || "",
+        username: currentEditingEmployee.Username || "",
+        emailId: currentEditingEmployee.EmailID || ""
+    });
+    window.open(`./change_password.html?${params.toString()}`, "_blank");
+});
 
         createCredentialsLink.addEventListener("click", function(event) {
             if (createCredentialsLink.getAttribute("aria-disabled") === "true") {

@@ -186,9 +186,11 @@ app.get("/api/attendance", (req, res) => {
 
 app.get("/api/employees", (req, res) => {
     const sql = `
-        SELECT EmployeeCode, Name, EmailID, Designation, DOB, DOJ, MobileNo, Age
-        FROM EmployeeMaster
-        ORDER BY SrNo ASC
+        SELECT e.EmployeeCode, e.Name, e.EmailID, e.Designation, e.DOB, e.DOJ, e.MobileNo, e.Age,
+               u.username AS Username
+        FROM EmployeeMaster e
+        LEFT JOIN users u ON e.UserId = u.id
+        ORDER BY e.SrNo ASC
     `;
 
     db.query(sql, (err, results) => {
@@ -264,7 +266,6 @@ app.post("/api/attendance/in", (req, res) => {
 });
 
 // 4. Update Punch-Out record
-// 4. Update Punch-Out record
 app.put("/api/attendance/out/:id", (req, res) => {
     const { outTime, remarks } = req.body;
     const sql = "UPDATE attendance_records SET out_time = ?, remarks = ? WHERE id = ?";
@@ -301,6 +302,58 @@ app.put("/api/employees/:code", (req, res) => {
             return res.status(404).json({ error: "Employee not found." });
         }
         res.json({ success: true });
+    });
+});
+
+// Verify Current Password & Update to New Password
+app.put("/api/employees/:code/password", (req, res) => {
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+
+    if (!currentPassword) {
+        return res.status(400).json({ error: "Please enter your current password." });
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+        return res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    }
+
+    const lookupSql = `
+        SELECT e.UserId, u.password
+        FROM EmployeeMaster e
+        LEFT JOIN users u ON e.UserId = u.id
+        WHERE e.EmployeeCode = ?
+        LIMIT 1
+    `;
+
+    db.query(lookupSql, [req.params.code], async (err, rows) => {
+        if (err) {
+            console.error("Error looking up user credentials:", err.message);
+            return res.status(500).json({ error: "Database error." });
+        }
+        if (rows.length === 0) {
+            return res.status(404).json({ error: "Employee not found." });
+        }
+        if (!rows[0].UserId || !rows[0].password) {
+            return res.status(400).json({ error: "This employee has not created login credentials yet." });
+        }
+
+        const isCurrentValid = await verifyPassword(currentPassword, rows[0].password);
+        if (!isCurrentValid) {
+            return res.status(401).json({ error: "Current password is incorrect." });
+        }
+
+        const hashedNewPassword = hashPassword(newPassword);
+        db.query(
+            "UPDATE users SET password = ? WHERE id = ?",
+            [hashedNewPassword, rows[0].UserId],
+            (updateErr) => {
+                if (updateErr) {
+                    console.error("Error updating password:", updateErr.message);
+                    return res.status(500).json({ error: "Unable to update password." });
+                }
+                res.json({ success: true });
+            }
+        );
     });
 });
 
