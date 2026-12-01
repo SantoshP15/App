@@ -264,12 +264,42 @@ app.post("/api/attendance/in", (req, res) => {
 });
 
 // 4. Update Punch-Out record
+// 4. Update Punch-Out record
 app.put("/api/attendance/out/:id", (req, res) => {
     const { outTime, remarks } = req.body;
     const sql = "UPDATE attendance_records SET out_time = ?, remarks = ? WHERE id = ?";
 
     db.query(sql, [outTime, remarks, req.params.id], (err) => {
         if (err) return res.status(500).json({ error: err.message });
+        res.json({ success: true });
+    });
+});
+
+// 5. Update Employee details in EmployeeMaster (EmployeeCode stays locked)
+app.put("/api/employees/:code", (req, res) => {
+    const body = req.body || {};
+    const empName = typeof body.empName === "string" ? body.empName.trim() : "";
+    const emailId = typeof body.emailId === "string" && body.emailId.trim() ? body.emailId.trim() : null;
+    const designation = typeof body.designation === "string" ? body.designation.trim() : "";
+    const doj = typeof body.doj === "string" ? body.doj : "";
+    const dob = typeof body.dob === "string" ? body.dob : "";
+    const mobileNo = typeof body.mobileNo === "string" ? body.mobileNo.trim() : "";
+    const age = body.age === "" || body.age === null || body.age === undefined ? null : Number(body.age);
+
+    const sql = `
+        UPDATE EmployeeMaster
+        SET Name = ?, EmailID = ?, Designation = ?, DOJ = ?, DOB = ?, MobileNo = ?, Age = ?
+        WHERE EmployeeCode = ?
+    `;
+
+    db.query(sql, [empName, emailId, designation, doj, dob, mobileNo, age, req.params.code], (err, result) => {
+        if (err) {
+            console.error("Failed to update employee:", err.message);
+            return res.status(500).json({ error: err.message });
+        }
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ error: "Employee not found." });
+        }
         res.json({ success: true });
     });
 });
