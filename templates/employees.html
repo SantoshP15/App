@@ -200,20 +200,25 @@
         </div>
     </div>
 
+    <!-- EDIT EMPLOYEE MODAL POPUP -->
     <div id="empeditModal" class="modal">
         <div class="modal-content">
-            <span class="close-btn" id="closeEmpModal">&times;</span>
-            <h2>Add New Employee</h2>
-            <form id="newEmpForm">
-                <p id="employeeFormMessage" role="status" aria-live="polite"></p>
+            <span class="close-btn" id="closeEditEmpModal">&times;</span>
+            <h2>Edit Employee</h2>
+            <form id="editEmpForm">
+                <p id="editEmployeeFormMessage" role="status" aria-live="polite"></p>
                 <div class="form-grid">
+                    <div class="form-group">
+                        <label>Employee Code (Cannot be edited)</label>
+                        <input type="text" name="empCode" readonly style="background-color: #e9ecef; cursor: not-allowed; color: #555;">
+                    </div>
                     <div class="form-group">
                         <label>Name *</label>
                         <input type="text" name="empName" required>
                     </div>
                     <div class="form-group">
-                        <label>Employee Code *</label>
-                        <input type="text" name="empCode" required>
+                        <label>Email-ID</label>
+                        <input type="email" name="emailId">
                     </div>
                     <div class="form-group">
                         <label>Designation *</label>
@@ -235,12 +240,12 @@
                         <label>Age</label>
                         <input type="number" name="age" min="18" max="100">
                     </div>
-                    <a class="client-btn" id="createCredentialsLink" href="#" aria-disabled="true">
-                        Create Credentials
-                    </a>
                 </div>
-                <div class="form-actions">
-                    <button type="submit" class="submit-btn">Save Employee</button>
+                    <div class="form-actions" style="display: flex; gap: 10px; justify-content: flex-end;">
+                     <button type="button" id="changePwdBtn" class="client-btn" style="background-color: #475569;">
+                        <i class="fa-solid fa-key"></i> Change Password
+                      </button>
+                        <button type="submit" class="submit-btn">Update Employee</button>
                 </div>
             </form>
         </div>
@@ -251,39 +256,57 @@
         const empModal = document.getElementById("empModal");
         const empeditModal = document.getElementById("empeditModal");
         const openEmpBtn = document.getElementById("openEmpModalBtn");
-        const editEmpBtn = document.getElementById("edit-btn");
         const closeEmpBtn = document.getElementById("closeEmpModal");
+        const closeEditEmpBtn = document.getElementById("closeEditEmpModal");
         const empForm = document.getElementById("newEmpForm");
+        const editEmpForm = document.getElementById("editEmpForm");
         const employeeFormMessage = document.getElementById("employeeFormMessage");
+        const editEmployeeFormMessage = document.getElementById("editEmployeeFormMessage");
         const createCredentialsLink = document.getElementById("createCredentialsLink");
         const saveEmployeeButton = empForm.querySelector('button[type="submit"]');
+        const updateEmployeeButton = editEmpForm.querySelector('button[type="submit"]');
         let employeeSaved = false;
+        const changePwdBtn = document.getElementById("changePwdBtn");
+        let currentEditingEmployee = null;
 
         function setEmployeeFormMessage(message, isError) {
             employeeFormMessage.textContent = message;
             employeeFormMessage.style.color = isError ? "#b91c1c" : "#166534";
         }
 
-        // Open Modal
+        function setEditEmployeeFormMessage(message, isError) {
+            editEmployeeFormMessage.textContent = message;
+            editEmployeeFormMessage.style.color = isError ? "#b91c1c" : "#166534";
+        }
+
+        // Open Add Modal
         openEmpBtn.addEventListener("click", function() {
             empModal.style.display = "block";
         });
-        // editEmpBtn.addEventListener("click", function() {
-        //     empeditModal.style.display = "block";
-        // });
+        editEmpBtn.addEventListener("click", function() {
+            empeditModal.style.display = "block";
+        });
 
-        // Close Modal via X button
+        // Close Modals via X button
         closeEmpBtn.addEventListener("click", function() {
             empModal.style.display = "none";
         });
 
-        // Close Modal by clicking outside
+        closeEditEmpBtn.addEventListener("click", function() {
+            empeditModal.style.display = "none";
+        });
+
+        // Close Modals by clicking outside
         window.addEventListener("click", function(event) {
             if (event.target == empModal) {
                 empModal.style.display = "none";
             }
+            if (event.target == empeditModal) {
+                empeditModal.style.display = "none";
+            }
         });
 
+        // Save New Employee
         empForm.addEventListener("submit", async function(event) {
             event.preventDefault();
             saveEmployeeButton.disabled = true;
@@ -323,6 +346,60 @@
             }
         });
 
+        // Update Existing Employee
+        editEmpForm.addEventListener("submit", async function(event) {
+            event.preventDefault();
+            updateEmployeeButton.disabled = true;
+            setEditEmployeeFormMessage("Updating employee...", false);
+
+            const formData = new FormData(editEmpForm);
+            const updatedEmployee = Object.fromEntries(formData.entries());
+
+            try {
+                const response = await fetch(`/api/employees/${encodeURIComponent(updatedEmployee.empCode)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(updatedEmployee)
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    setEditEmployeeFormMessage(data.error || "Unable to update employee.", true);
+                    return;
+                }
+
+                setEditEmployeeFormMessage("Employee updated successfully!", false);
+                window.loadEmployees();
+                setTimeout(function() {
+                    empeditModal.style.display = "none";
+                }, 600);
+            } catch (error) {
+                console.error("Employee update request failed:", error);
+                setEditEmployeeFormMessage("Unable to connect to the server. Please try again.", true);
+            } finally {
+                updateEmployeeButton.disabled = false;
+            }
+        });
+
+        // Open Change Password Page with Employee Details
+changePwdBtn.addEventListener("click", function() {
+    if (!currentEditingEmployee) return;
+    const params = new URLSearchParams({
+        employeeCode: currentEditingEmployee.EmployeeCode || "",
+        username: currentEditingEmployee.Username || "",
+        emailId: currentEditingEmployee.EmailID || ""
+    });
+    window.open(`./change_password.html?${params.toString()}`, "_blank");
+});
+
+        createCredentialsLink.addEventListener("click", function(event) {
+            if (createCredentialsLink.getAttribute("aria-disabled") === "true") {
+                event.preventDefault();
+                setEmployeeFormMessage("Save the employee before creating credentials.", true);
+            }
+        });
+    
+    
         createCredentialsLink.addEventListener("click", function(event) {
             if (createCredentialsLink.getAttribute("aria-disabled") === "true") {
                 event.preventDefault();
@@ -388,9 +465,12 @@
                 const  actionCell = row.insertCell();
 
                 const editButton = document.createElement("button");
-                editButton.href = `./edit_employee.html?employeeId=${encodeURIComponent(employee.EmployeeCode)}`;
+                editButton.type = "button";
                 editButton.className = "edit-btn";
                 editButton.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit';
+                editButton.addEventListener("click", function() {
+                    window.openEditEmployeeModal(employee);
+                });
 
                 actionCell.appendChild(editButton);
                 });

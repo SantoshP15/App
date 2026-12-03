@@ -186,9 +186,11 @@ app.get("/api/attendance", (req, res) => {
 
 app.get("/api/employees", (req, res) => {
     const sql = `
-        SELECT EmployeeCode, Name, EmailID, Designation, DOB, DOJ, MobileNo, Age
-        FROM EmployeeMaster
-        ORDER BY SrNo ASC
+        SELECT e.EmployeeCode, e.Name, e.EmailID, e.Designation, e.DOB, e.DOJ, e.MobileNo, e.Age,
+               u.username AS Username
+        FROM EmployeeMaster e
+        LEFT JOIN users u ON e.UserId = u.id
+        ORDER BY e.SrNo ASC
     `;
 
     db.query(sql, (err, results) => {
@@ -271,6 +273,87 @@ app.put("/api/attendance/out/:id", (req, res) => {
     db.query(sql, [outTime, remarks, req.params.id], (err) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ success: true });
+    });
+});
+
+// 5. Update Employee details in EmployeeMaster (EmployeeCode stays locked)
+app.put("/api/employees/:code", (req, res) => {
+    const body = req.body || {};
+    const empName = typeof body.empName === "string" ? body.empName.trim() : "";
+    const emailId = typeof body.emailId === "string" && body.emailId.trim() ? body.emailId.trim() : null;
+    const designation = typeof body.designation === "string" ? body.designation.trim() : "";
+    const doj = typeof body.doj === "string" ? body.doj : "";
+    const dob = typeof body.dob === "string" ? body.dob : "";
+    const mobileNo = typeof body.mobileNo === "string" ? body.mobileNo.trim() : "";
+    const age = body.age === "" || body.age === null || body.age === undefined ? null : Number(body.age);
+
+    const sql = `
+        UPDATE EmployeeMaster
+        SET Name = ?, EmailID = ?, Designation = ?, DOJ = ?, DOB = ?, MobileNo = ?, Age = ?
+        WHERE EmployeeCode = ?
+    `;
+
+    db.query(sql, [empName, emailId, designation, doj, dob, mobileNo, age, req.params.code], (err, result) => {
+        if (err) {
+            console.error("Failed to update employee:", err.message);
+            return res.status(500).json({ error: err.message });
+        }
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ error: "Employee not found." });
+        }
+        res.json({ success: true });
+    });
+});
+
+// Verify Current Password & Update to New Password
+app.put("/api/employees/:code/password", (req, res) => {
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+
+    if (!currentPassword) {
+        return res.status(400).json({ error: "Please enter your current password." });
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+        return res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    }
+
+    const lookupSql = `
+        SELECT e.UserId, u.password
+        FROM EmployeeMaster e
+        LEFT JOIN users u ON e.UserId = u.id
+        WHERE e.EmployeeCode = ?
+        LIMIT 1
+    `;
+
+    db.query(lookupSql, [req.params.code], async (err, rows) => {
+        if (err) {
+            console.error("Error looking up user credentials:", err.message);
+            return res.status(500).json({ error: "Database error." });
+        }
+        if (rows.length === 0) {
+            return res.status(404).json({ error: "Employee not found." });
+        }
+        if (!rows[0].UserId || !rows[0].password) {
+            return res.status(400).json({ error: "This employee has not created login credentials yet." });
+        }
+
+        const isCurrentValid = await verifyPassword(currentPassword, rows[0].password);
+        if (!isCurrentValid) {
+            return res.status(401).json({ error: "Current password is incorrect." });
+        }
+
+        const hashedNewPassword = hashPassword(newPassword);
+        db.query(
+            "UPDATE users SET password = ? WHERE id = ?",
+            [hashedNewPassword, rows[0].UserId],
+            (updateErr) => {
+                if (updateErr) {
+                    console.error("Error updating password:", updateErr.message);
+                    return res.status(500).json({ error: "Unable to update password." });
+                }
+                res.json({ success: true });
+            }
+        );
     });
 });
 
